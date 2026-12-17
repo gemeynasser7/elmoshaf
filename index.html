@@ -135,8 +135,17 @@ mark { background: var(--mark); color: inherit; border-radius: 4px; padding: 0 2
 .start { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--ink2); font: inherit; font-size: 13px;
     text-decoration: underline; cursor: pointer; min-height: 40px; }
 .bismillah { font-family: var(--quran); font-size: 26px; line-height: 1.9; text-align: center; margin: 22px 0 6px; }
-.text { font-family: var(--quran); line-height: 2.15; text-align: start; margin-top: 8px; }
-.ayah { border-radius: 6px; scroll-margin-top: calc(76px + env(safe-area-inset-top, 0px)); scroll-margin-bottom: 24px; }
+/* The reader is set like a printed mushaf page: a ruled, patterned panel holding
+   justified Uthmani lines, each ayah closed by its gold rosette. */
+.page { position: relative; margin-top: 10px; padding: 18px 14px 12px; border: 1px solid var(--gold-line);
+    border-radius: 16px; background: linear-gradient(180deg, var(--teal-soft), transparent 85%), var(--card); }
+.page::before { content: ''; position: absolute; inset: 5px; border: 1px solid var(--gold-line);
+    border-radius: 12px; opacity: .75; pointer-events: none; }
+.text { font-family: var(--quran); line-height: 2.4; text-align: justify; text-align-last: center;
+    text-justify: inter-word; word-break: normal; overflow-wrap: normal; hyphens: none; -webkit-hyphens: none;
+    text-rendering: optimizeLegibility; padding: 0 4px; }
+.ayah { display: inline; border-radius: 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    scroll-margin-top: calc(76px + env(safe-area-inset-top, 0px)); scroll-margin-bottom: 24px; }
 .ayah.is-current { background: var(--teal-soft); box-shadow: 0 0 0 5px var(--teal-soft); }
 .ayah.is-playing { background: var(--teal-soft2); box-shadow: 0 0 0 5px var(--teal-soft2); }
 .marker { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 1.9em;
@@ -338,9 +347,9 @@ footer::before { content: ''; display: block; height: 1px; margin-bottom: 16px; 
 .htopic { color: var(--gold-ink); }
 .result-ref, .saved-ref { color: var(--gold-ink); }
 /* play arrow per ayah: floats above the ayah number, takes no room in the line */
-.mk { position: relative; display: inline-flex; vertical-align: middle; }
-.mk .play { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); z-index: 2; width: 19px; height: 19px;
-    margin: 0; padding: 0; border-radius: 50%; background: var(--teal-soft); color: var(--teal); opacity: .9; }
+.mk { position: relative; display: inline-flex; vertical-align: middle; white-space: nowrap; margin-inline-start: .08em; }
+.mk .play { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); z-index: 2; width: 17px; height: 17px;
+    margin: 0; padding: 0; border-radius: 50%; background: var(--teal-soft); color: var(--teal); opacity: .55; }
 .mk .play::after { inset: -7px -9px; }
 .mk .play svg { width: 10px; height: 10px; margin-inline-start: 1px; }
 .mk .play[aria-pressed="true"] { opacity: 1; background: var(--teal-soft2); }
@@ -937,7 +946,7 @@ function renderSurah(n, target) {
         '</p>' +
         (here > 0 ? '<button class="start" data-go="top">ابدأ من أول السورة</button>' : '') +
         (surah.n === 1 || surah.n === 9 ? '' : '<p class="bismillah">' + BISMILLAH + '</p>') +
-        '<div class="text" id="text" style="font-size:' + PX[size] + 'px">' + ayahs + '</div>' +
+        '<div class="page"><div class="text" id="text" style="font-size:' + PX[size] + 'px">' + ayahs + '</div></div>' +
         '<div class="pager">' +
         (surah.n > 1 ? '<button class="page-btn" data-go="surah" data-n="' + (surah.n - 1) + '">السورة السابقة</button>' : '') +
         (surah.n < SURAHS.length ? '<button class="page-btn" data-go="surah" data-n="' + (surah.n + 1) + '">السورة التالية</button>' : '') +
@@ -1058,12 +1067,30 @@ function playSurahFull(n) {
     paintAudio();
 }
 
-function playFrom(s, a) {
+/* A surah downloaded in the browser sits in the audio cache, not on the phone, so the
+   offline check has to ask the cache before it says the ayah needs a connection. */
+async function cachedSource(list) {
+    if (!('caches' in window)) return '';
+    try {
+        const cache = await caches.open('mushaf-audio');
+        for (const url of list) {
+            if (await cache.match(url, { ignoreSearch: true })) return url;
+        }
+    } catch (error) { /* no cache storage */ }
+    return '';
+}
+
+async function playFrom(s, a) {
     if (isFullReciter(reciterById(reciterId))) { playSurahFull(s); return; }
-    const list = sourcesFor(s, a);
-    if (!navigator.onLine && list[0].indexOf('file://') !== 0) {
-        toast('الآية دي مش متنزّلة، والتلاوة محتاجة نت. النص شغال عادي.');
-        return;
+    let list = sourcesFor(s, a);
+    const onPhone = list.some((url) => url.indexOf('file://') === 0);
+    if (!navigator.onLine && !onPhone) {
+        const cached = await cachedSource(list);
+        if (!cached) {
+            toast('الآية دي مش متنزّلة، والتلاوة محتاجة نت. النص شغال عادي.');
+            return;
+        }
+        list = [cached].concat(list.filter((url) => url !== cached));
     }
     playing = { s, a };
     sourceIndex = 0;
